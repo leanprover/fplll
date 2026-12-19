@@ -11,7 +11,7 @@ open System Lake DSL
   Builds the vendored fplll submodule as a shared library (autotools) and a
   C++ bridge object, then links fplll / GMP / MPFR **dynamically**. Dynamic
   linking keeps the LGPL components as separate shared libraries (no static
-  relink obligation) and keeps fplll's GMP distinct from Lean's own — see
+  relink obligation) and keeps fplll's GMP separate from the Lean runtime — see
   the README. -/
 
 def packageRoot : FilePath := __dir__
@@ -128,7 +128,7 @@ def bridgeOTarget (pkg : Package) (fplllReadyJob : Job FilePath) : FetchM (Job F
     let srcFile := depFiles[0]!
     let leanInc := (← getLeanIncludeDir).toString
     compileO oFile srcFile (#[
-      "-O2", "-fPIC", "-std=c++17", "-DLEAN_USE_GMP",
+      "-O2", "-fPIC", "-std=c++17",
       "-I", leanInc,
       "-I", (fplllIncDir pkg.dir).toString
     ] ++ stdlibArgs ++ sysIncludeArgs) cxxDriver

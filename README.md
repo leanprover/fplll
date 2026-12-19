@@ -67,21 +67,21 @@ for the built fplll and system GMP/MPFR, and `-lfplll -lmpfr -lgmp -lc++`); see
 
 ## How integers cross the boundary
 
-The process contains **two GMP instances** — Lean's runtime links its own
-(static) GMP, and fplll links the system one. A given `mpz_t` may only be
-reallocated by the GMP that allocated it, so the two directions are handled
-differently:
+Since v4.38 the Lean runtime no longer uses GMP (it has its own bignum
+implementation), so only fplll links GMP, and there is no C API for building a
+Lean `Int` from GMP limbs:
 
-- **Output (fplll → Lean):** each reduced/transform entry becomes a Lean `Int`
-  directly from fplll's GMP limbs via `lean_alloc_mpz` (a read-only copy), with
-  a machine-word fast path for small entries. No decimal conversion.
-- **Input (Lean → fplll):** entries cross as decimal strings. The Lean side can
-  stringify safely; the reverse (reading a big Lean `Int`'s limbs in C) would
-  require `lean_extract_mpz_value` into a Lean-GMP-owned target, which the C
-  side cannot allocate without risking a cross-allocator realloc.
+- **Output (fplll → Lean):** each reduced/transform entry that fits in a
+  machine word takes a scalar fast path. Larger entries are rendered as decimal
+  by fplll's GMP and parsed with `lean_cstr_to_nat`.
+- **Input (Lean → fplll):** entries cross as decimal strings, which fplll reads
+  with `mpz_set_str`.
 
-This requires a Lean built with GMP (the official toolchains are); a decimal
-fallback covers non-GMP builds.
+## Lean toolchain
+
+This repository tracks every Lean release candidate and stable release; the current
+version is in [`lean-toolchain`](lean-toolchain). It is kept current by an AI agent, see
+[kim-em/toolchain-bumps](https://github.com/kim-em/toolchain-bumps).
 
 ## Licence
 
