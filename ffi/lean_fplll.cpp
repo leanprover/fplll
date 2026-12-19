@@ -4,10 +4,9 @@
  * Input crosses as decimal strings (the Lean wrapper stringifies; the C side
  * cannot safely read a big Lean Int's limbs, because the two GMP instances in
  * this process — Lean's static GMP and fplll's — must not realloc each other's
- * memory). Output crosses back binary: each reduced/transform entry becomes a
- * Lean `Int` via `lean_alloc_mpz` (read-only copy of fplll's limbs) or, for
- * word-sized values, the scalar fast path. See README for the marshalling
- * rationale.
+ * memory). Output: word-sized entries take the scalar fast path; larger ones
+ * cross back as decimal strings too (Lean >= v4.38 no longer uses GMP, so
+ * there is no `lean_alloc_mpz`). See README for the marshalling rationale.
  *
  * The result is a flat, self-describing `Array Int`:
  *   [status, rows, cols, hasInverse,
@@ -19,9 +18,6 @@
 
 #include <lean/lean.h>
 #include <gmp.h>
-#ifdef LEAN_USE_GMP
-#include <lean/lean_gmp.h>
-#endif
 #include <fplll/fplll.h>
 
 using namespace fplll;
@@ -63,21 +59,25 @@ static lean_object *mk_except_error(const std::string &msg) {
   return r;
 }
 
-/* fplll `mpz_t` entry -> Lean `Int`: scalar fast path, else binary copy. */
+/* fplll `mpz_t` entry -> Lean `Int`: scalar fast path, else decimal string.
+ * Lean >= v4.38 has its own bignum implementation (no GMP, no
+ * `lean_alloc_mpz` / `lean_cstr_to_int`), so big entries go through
+ * `lean_cstr_to_nat` on the magnitude. */
 static lean_object *entry_to_int(mpz_t &z) {
   if (mpz_fits_slong_p(z))
     return lean_int64_to_int(mpz_get_si(z));
-#ifdef LEAN_USE_GMP
-  return lean_alloc_mpz(z);          // read-only copy of fplll's limbs
-#else
-  /* Fallback for a non-GMP Lean build: route through a decimal string. */
   char *s = mpz_get_str(nullptr, 10, z);
-  lean_object *o = lean_cstr_to_int(s);
+  bool neg = s[0] == '-';
+  lean_object *o = lean_nat_to_int(lean_cstr_to_nat(neg ? s + 1 : s));
+  if (neg) {
+    lean_object *n = lean_int_neg(o);  // borrows its argument
+    lean_dec(o);
+    o = n;
+  }
   void (*freefunc)(void *, size_t);
   mp_get_memory_functions(nullptr, nullptr, &freefunc);
   freefunc(s, std::strlen(s) + 1);
   return o;
-#endif
 }
 
 /* Map the Lean-side Method enum (0..3) to fplll's LLLMethod. */
